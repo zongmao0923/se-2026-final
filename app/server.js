@@ -13,6 +13,7 @@ app.use('/htmx', express.static(path.join(__dirname, 'node_modules/htmx.org/dist
 
 // Each feature has its own file in routes/ and returns a piece of HTML.
 app.use('/home', require('./routes/home'));
+app.use('/average', require('./routes/average'));
 
 app.listen(port, () => {
   console.log(`Open http://localhost:${port}`);
