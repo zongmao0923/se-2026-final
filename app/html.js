@@ -23,4 +23,12 @@ function listOptions() {
     .join('');
 }
 
-module.exports = { escapeHtml, listName, listOptions };
+// Build the <option> tags for choosing a country, in order of name.
+function countryOptions() {
+  return db.prepare('SELECT country_id, name FROM country ORDER BY name')
+    .all()
+    .map((c) => `<option value="${c.country_id}">${escapeHtml(c.name)}</option>`)
+    .join('');
+}
+
+module.exports = { escapeHtml, listName, listOptions, countryOptions };

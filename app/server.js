@@ -15,6 +15,7 @@ app.use('/htmx', express.static(path.join(__dirname, 'node_modules/htmx.org/dist
 app.use('/home', require('./routes/home'));
 app.use('/average', require('./routes/average'));
 app.use('/segments', require('./routes/segments'));
+app.use('/sites', require('./routes/sites'));
 
 app.listen(port, () => {
   console.log(`Open http://localhost:${port}`);
