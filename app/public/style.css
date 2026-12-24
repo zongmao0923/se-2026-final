@@ -83,3 +83,6 @@ table { width: 100%; border-collapse: collapse; }
 th, td { padding: 0.5rem; border-bottom: 1px solid var(--line); text-align: left; }
 th { color: var(--muted); font-weight: 600; }
 .number { text-align: right; font-variant-numeric: tabular-nums; }
+
+.error { color: #a3261b; font-weight: 600; }
+td { vertical-align: top; }
