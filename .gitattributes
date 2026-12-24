@@ -1,2 +1,7 @@
 # Auto detect text files and perform LF normalization
 * text=auto
+
+# Keep LF on every OS so the import works the same inside Docker
+*.tsv text eol=lf
+*.sql text eol=lf
+*.sh text eol=lf
