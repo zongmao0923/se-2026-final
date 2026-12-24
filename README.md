@@ -110,3 +110,293 @@ and segment (5). These values describe a system *in one list*, so they belong to
 | Trailing spaces in `Computer` and `Site` | Trimmed |
 | 15 sites were renamed over time under the same `SiteID` | The most recent name is kept |
 | The `Rmax` and `Rpeak` headers say TFlop/s, but the values are in GFlop/s | Values are stored unchanged and treated as GFlop/s |
+
+## 2. Database preparation and ETL
+
+The database is SQLite. The statements below are also saved in [`sql/`](sql) and run in this order
+from the root folder of the project, starting without an existing `top500.db`:
+
+```bash
+sqlite3 top500.db < sql/01_create_tables.sql
+sqlite3 top500.db < sql/02_etl.sql
+sqlite3 top500.db < sql/03_verify.sql
+```
+
+1. **Extract:** `data.tsv` is copied unchanged into the staging table `raw_data`.
+2. **Transform:** the problems listed above are fixed in `raw_data`. The file itself is never changed.
+3. **Load:** the clean rows are split into the nine tables of the E-R model.
+
+Lines that start with a dot, such as `.import`, are commands of the `sqlite3` tool, not SQL.
+`.import` is used because SQLite has no SQL statement that reads a file.
+
+### 2.1 Create the tables
+
+```sql
+-- Turn on foreign key checking (SQLite leaves it off by default).
+PRAGMA foreign_keys = ON;
+
+-- Staging table: same 17 columns as data.tsv, all TEXT, dropped after the ETL.
+CREATE TABLE raw_data (
+    list TEXT, year TEXT, month TEXT, rank TEXT, system_id TEXT,
+    manufacturer TEXT, computer TEXT, rmax TEXT, rpeak TEXT, country TEXT,
+    year_appear TEXT, total_cores TEXT, segment TEXT, site_id TEXT, site TEXT,
+    region TEXT, continent TEXT
+);
+
+-- Continents, for example Asia.
+CREATE TABLE continent (
+    continent_id INTEGER PRIMARY KEY,
+    name         TEXT NOT NULL UNIQUE
+);
+
+-- UN SDG regions, for example Eastern and South-Eastern Asia.
+CREATE TABLE region (
+    region_id INTEGER PRIMARY KEY,
+    name      TEXT NOT NULL UNIQUE
+);
+
+-- Countries. A country determines both its region and its continent.
+CREATE TABLE country (
+    country_id   INTEGER PRIMARY KEY,
+    name         TEXT NOT NULL UNIQUE,
+    region_id    INTEGER NOT NULL REFERENCES region (region_id),
+    continent_id INTEGER NOT NULL REFERENCES continent (continent_id)
+);
+
+-- Sites that host supercomputers. site_id is the SiteID of the source.
+-- The name is not unique: different sites can share one, such as "Government".
+CREATE TABLE site (
+    site_id    INTEGER PRIMARY KEY,
+    name       TEXT NOT NULL,
+    country_id INTEGER NOT NULL REFERENCES country (country_id)
+);
+
+-- Segments (fields of use), for example Research.
+CREATE TABLE segment (
+    segment_id INTEGER PRIMARY KEY,
+    name       TEXT NOT NULL UNIQUE
+);
+
+-- Manufacturers, for example Fujitsu.
+CREATE TABLE manufacturer (
+    manufacturer_id INTEGER PRIMARY KEY,
+    name            TEXT NOT NULL UNIQUE
+);
+
+-- Computer models, stored as the full model description.
+CREATE TABLE computer (
+    computer_id INTEGER PRIMARY KEY,
+    name        TEXT NOT NULL UNIQUE
+);
+
+-- TOP500 lists, published every June and November.
+CREATE TABLE list (
+    list_id INTEGER PRIMARY KEY,
+    year    INTEGER NOT NULL,
+    month   INTEGER NOT NULL CHECK (month IN (6, 11)),
+    UNIQUE (year, month)
+);
+
+-- One row per position in a list. rmax and rpeak are in GFlop/s.
+CREATE TABLE ranking (
+    list_id         INTEGER NOT NULL REFERENCES list (list_id),
+    rank            INTEGER NOT NULL CHECK (rank BETWEEN 1 AND 500),
+    system_id       INTEGER NOT NULL,
+    computer_id     INTEGER NOT NULL REFERENCES computer (computer_id),
+    manufacturer_id INTEGER NOT NULL REFERENCES manufacturer (manufacturer_id),
+    site_id         INTEGER NOT NULL REFERENCES site (site_id),
+    segment_id      INTEGER NOT NULL REFERENCES segment (segment_id),
+    year_appear     INTEGER NOT NULL,
+    total_cores     INTEGER NOT NULL,
+    rmax            REAL NOT NULL,
+    rpeak           REAL NOT NULL,
+    PRIMARY KEY (list_id, rank),
+    UNIQUE (list_id, system_id)
+);
+
+-- Speed up finding the rankings of a site.
+CREATE INDEX idx_ranking_site ON ranking (site_id);
+
+-- Speed up finding the sites of a country.
+CREATE INDEX idx_site_country ON site (country_id);
+```
+
+### 2.2 Extract, transform and load
+
+```sql
+-- Turn on foreign key checking for this connection.
+PRAGMA foreign_keys = ON;
+
+-- ---------- EXTRACT ----------
+
+-- Tell the sqlite3 tool that the input is tab-separated.
+.mode tabs
+
+-- Copy data.tsv unchanged into the staging table, skipping the header line.
+.import --skip 1 data/data.tsv raw_data
+
+-- ---------- TRANSFORM ----------
+
+-- Run all the changes below as one transaction: all of them succeed or none do.
+BEGIN;
+
+-- Remove spaces at the start and end of the model and site names.
+UPDATE raw_data SET computer = TRIM(computer), site = TRIM(site);
+
+-- Remove the "(UN SDG)" suffix, which every country except Taiwan has.
+UPDATE raw_data SET region = TRIM(REPLACE(region, '(UN SDG)', ''));
+
+-- Use one name for South Korea.
+UPDATE raw_data SET country = 'South Korea' WHERE country = 'Korea, South';
+
+-- Use one name for Czechia.
+UPDATE raw_data SET country = 'Czechia' WHERE country = 'Czech Republic';
+
+-- Use one spelling for Dell EMC.
+UPDATE raw_data SET manufacturer = 'Dell EMC' WHERE manufacturer = 'DELL EMC';
+
+-- Replace the segment codes of the 2018 and 2019 lists with the names used since 2020.
+UPDATE raw_data
+SET segment = CASE segment
+        WHEN '1' THEN 'Academic'
+        WHEN '3' THEN 'Government'
+        WHEN '4' THEN 'Industry'
+        WHEN '5' THEN 'Others'
+        WHEN '6' THEN 'Research'
+        WHEN '7' THEN 'Vendor'
+    END
+WHERE segment IN ('1', '3', '4', '5', '6', '7');
+
+-- ---------- LOAD ----------
+-- Tables that others refer to are loaded first.
+
+-- Load each continent once.
+INSERT INTO continent (name)
+SELECT DISTINCT continent FROM raw_data ORDER BY continent;
+
+-- Load each region once.
+INSERT INTO region (name)
+SELECT DISTINCT region FROM raw_data ORDER BY region;
+
+-- Load each country once, looking up the ids of its region and continent.
+INSERT INTO country (name, region_id, continent_id)
+SELECT DISTINCT r.country, g.region_id, c.continent_id
+FROM raw_data r
+JOIN region g    ON g.name = r.region
+JOIN continent c ON c.name = r.continent
+ORDER BY r.country;
+
+-- Load each site once. Some sites were renamed, so number the rows of each site
+-- from the newest list to the oldest and keep only the newest (n = 1).
+INSERT INTO site (site_id, name, country_id)
+SELECT CAST(s.site_id AS INTEGER), s.site, c.country_id
+FROM (
+    SELECT site_id, site, country,
+           ROW_NUMBER() OVER (
+               PARTITION BY site_id
+               ORDER BY CAST(year AS INTEGER) DESC,
+                        CAST(month AS INTEGER) DESC,
+                        CAST(rank AS INTEGER)
+           ) AS n
+    FROM raw_data
+) s
+JOIN country c ON c.name = s.country
+WHERE s.n = 1;
+
+-- Load each segment once.
+INSERT INTO segment (name)
+SELECT DISTINCT segment FROM raw_data ORDER BY segment;
+
+-- Load each manufacturer once.
+INSERT INTO manufacturer (name)
+SELECT DISTINCT manufacturer FROM raw_data ORDER BY manufacturer;
+
+-- Load each computer model once.
+INSERT INTO computer (name)
+SELECT DISTINCT computer FROM raw_data ORDER BY computer;
+
+-- Load each list once, converting the text to numbers.
+INSERT INTO list (list_id, year, month)
+SELECT DISTINCT CAST(list AS INTEGER), CAST(year AS INTEGER), CAST(month AS INTEGER)
+FROM raw_data;
+
+-- Load all 9,000 ranking rows, replacing names with ids and text with numbers.
+INSERT INTO ranking (list_id, rank, system_id, computer_id, manufacturer_id,
+                     site_id, segment_id, year_appear, total_cores, rmax, rpeak)
+SELECT CAST(r.list AS INTEGER), CAST(r.rank AS INTEGER), CAST(r.system_id AS INTEGER),
+       c.computer_id, m.manufacturer_id, CAST(r.site_id AS INTEGER), s.segment_id,
+       CAST(r.year_appear AS INTEGER), CAST(r.total_cores AS INTEGER),
+       CAST(r.rmax AS REAL), CAST(r.rpeak AS REAL)
+FROM raw_data r
+JOIN computer c     ON c.name = r.computer
+JOIN manufacturer m ON m.name = r.manufacturer
+JOIN segment s      ON s.name = r.segment;
+
+-- Save all the changes.
+COMMIT;
+```
+
+### 2.3 Verify the result
+
+```sql
+-- Show results as a table with column names.
+.mode column
+.headers on
+
+-- Compare the source with the database: both rows must show the same numbers.
+SELECT 'source' AS data, COUNT(*) AS row_count, SUM(CAST(total_cores AS INTEGER)) AS cores,
+       ROUND(SUM(CAST(rmax AS REAL))) AS rmax, ROUND(SUM(CAST(rpeak AS REAL))) AS rpeak
+FROM raw_data
+UNION ALL
+SELECT 'database', COUNT(*), SUM(total_cores), ROUND(SUM(rmax)), ROUND(SUM(rpeak))
+FROM ranking;
+
+-- Count rows that differ from the cleaned source after joining all tables back
+-- together. Must be 0. Site names are left out because only the newest is kept.
+SELECT COUNT(*) AS different_rows
+FROM (
+    SELECT CAST(list AS INTEGER), CAST(year AS INTEGER), CAST(month AS INTEGER),
+           CAST(rank AS INTEGER), CAST(system_id AS INTEGER), manufacturer, computer,
+           CAST(rmax AS REAL), CAST(rpeak AS REAL), country, CAST(year_appear AS INTEGER),
+           CAST(total_cores AS INTEGER), segment, CAST(site_id AS INTEGER), region, continent
+    FROM raw_data
+    EXCEPT
+    SELECT l.list_id, l.year, l.month, r.rank, r.system_id, m.name, p.name,
+           r.rmax, r.rpeak, c.name, r.year_appear,
+           r.total_cores, s.name, r.site_id, g.name, t.name
+    FROM ranking r
+    JOIN list l         ON l.list_id = r.list_id
+    JOIN manufacturer m ON m.manufacturer_id = r.manufacturer_id
+    JOIN computer p     ON p.computer_id = r.computer_id
+    JOIN segment s      ON s.segment_id = r.segment_id
+    JOIN site i         ON i.site_id = r.site_id
+    JOIN country c      ON c.country_id = i.country_id
+    JOIN region g       ON g.region_id = c.region_id
+    JOIN continent t    ON t.continent_id = c.continent_id
+);
+
+-- List broken foreign keys. Must show nothing.
+PRAGMA foreign_key_check;
+
+-- The staging table is no longer needed.
+DROP TABLE raw_data;
+```
+
+Result: the totals match, no row differs and no foreign key is broken.
+
+| data | row_count | cores | rmax | rpeak |
+|---|---|---|---|---|
+| source | 9000 | 1755839992 | 125039314574 | 187276166615 |
+| database | 9000 | 1755839992 | 125039314574 | 187276166615 |
+
+| Table | Rows |
+|---|---|
+| continent | 6 |
+| region | 7 |
+| country | 49 |
+| site | 522 |
+| segment | 6 |
+| manufacturer | 80 |
+| computer | 917 |
+| list | 18 |
+| ranking | 9000 |
