@@ -1,7 +1,7 @@
 // Requirement 2: number of supercomputers in each segment of one list.
 const express = require('express');
 const db = require('../db');
-const { escapeHtml, listOptions } = require('../html');
+const { segmentTable, listOptions } = require('../html');
 
 const router = express.Router();
 
@@ -35,20 +35,7 @@ router.get('/results', (req, res) => {
     return res.send('<p>No data for this list.</p>');
   }
 
-  res.send(`
-    <table>
-      <thead>
-        <tr><th>Segment</th><th class="number">Computers</th></tr>
-      </thead>
-      <tbody>
-        ${rows.map((row) => `
-          <tr>
-            <td>${escapeHtml(row.segment)}</td>
-            <td class="number">${row.computers}</td>
-          </tr>`).join('')}
-      </tbody>
-    </table>
-  `);
+  res.send(segmentTable(rows));
 });
 
 module.exports = router;

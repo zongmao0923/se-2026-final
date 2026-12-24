@@ -15,8 +15,11 @@ router.get('/', (req, res) => {
   res.send(`
     <h2>What is in the database</h2>
     <dl class="counts">
+      <div class="main-count">
+        <dt>Ranking entries</dt>
+        <dd>${count.rankings.toLocaleString('en-US')}</dd>
+      </div>
       <div><dt>Lists</dt><dd>${count.lists}</dd></div>
-      <div><dt>Ranking entries</dt><dd>${count.rankings.toLocaleString('en-US')}</dd></div>
       <div><dt>Countries</dt><dd>${count.countries}</dd></div>
       <div><dt>Sites</dt><dd>${count.sites}</dd></div>
     </dl>

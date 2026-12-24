@@ -4,18 +4,22 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>TOP500 Explorer</title>
+  <link rel="stylesheet" href="/font/wdth.css">
   <link rel="stylesheet" href="/style.css">
   <script src="/htmx/htmx.min.js" defer></script>
 </head>
 <body>
   <header>
-    <h1>TOP500 Explorer</h1>
-    <p>Supercomputer lists from June 2018 to November 2026</p>
+    <div class="title">
+      <h1>TOP500 Explorer</h1>
+      <p>Supercomputer lists from June 2018 to November 2026</p>
+    </div>
+    <img class="circuit" src="/circuit.svg" alt="">
   </header>
 
   <!-- Each button asks the server for a piece of HTML and puts it in #content. -->
   <nav hx-target="#content">
-    <button hx-get="/home">Home</button>
+    <button hx-get="/home" aria-current="page">Home</button>
     <button hx-get="/average">Average Rmax</button>
     <button hx-get="/segments">Segments</button>
     <button hx-get="/sites">Sites</button>
@@ -28,5 +32,14 @@
   <main id="content" hx-get="/home" hx-trigger="load">
     <p>Loading...</p>
   </main>
+
+  <!-- Mark the button of the page that is open. -->
+  <script>
+    document.querySelector('nav').addEventListener('click', (event) => {
+      if (!event.target.matches('button')) return;
+      document.querySelector('nav [aria-current]').removeAttribute('aria-current');
+      event.target.setAttribute('aria-current', 'page');
+    });
+  </script>
 </body>
 </html>

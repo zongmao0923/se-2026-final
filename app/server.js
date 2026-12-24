@@ -11,6 +11,9 @@ app.use(express.static(path.join(__dirname, 'public')));
 // Send htmx from node_modules, so the site also works without internet access.
 app.use('/htmx', express.static(path.join(__dirname, 'node_modules/htmx.org/dist')));
 
+// Send the Archivo font from node_modules for the same reason.
+app.use('/font', express.static(path.join(__dirname, 'node_modules/@fontsource-variable/archivo')));
+
 // Each feature has its own file in routes/ and returns a piece of HTML.
 app.use('/home', require('./routes/home'));
 app.use('/average', require('./routes/average'));

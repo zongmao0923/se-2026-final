@@ -31,4 +31,27 @@ function countryOptions() {
     .join('');
 }
 
-module.exports = { escapeHtml, listName, listOptions, countryOptions };
+// Build the table of segments that two features share. The bar shows the share of the total.
+function segmentTable(rows) {
+  const total = rows.reduce((sum, row) => sum + row.computers, 0);
+  return `
+    <table>
+      <thead>
+        <tr><th>Segment</th><th class="number">Computers</th><th>Share</th></tr>
+      </thead>
+      <tbody>
+        ${rows.map((row) => {
+          const share = (row.computers / total * 100).toFixed(1);
+          return `
+          <tr>
+            <td>${escapeHtml(row.segment)}</td>
+            <td class="number">${row.computers}</td>
+            <td class="share"><span class="bar" style="width: ${share * 0.75}%"></span>${share}%</td>
+          </tr>`;
+        }).join('')}
+      </tbody>
+    </table>
+  `;
+}
+
+module.exports = { escapeHtml, listName, listOptions, countryOptions, segmentTable };
