@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>TOP500 Explorer</title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/htmx/htmx.min.js" defer></script>
+</head>
+<body>
+  <header>
+    <h1>TOP500 Explorer</h1>
+    <p>Supercomputer lists from June 2018 to November 2026</p>
+  </header>
+
+  <!-- Each button asks the server for a piece of HTML and puts it in #content. -->
+  <nav hx-target="#content">
+    <button hx-get="/home">Home</button>
+  </nav>
+
+  <!-- The home page is loaded as soon as the browser opens the site. -->
+  <main id="content" hx-get="/home" hx-trigger="load">
+    <p>Loading...</p>
+  </main>
+</body>
+</html>

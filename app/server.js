@@ -1,0 +1,19 @@
+// Application tier: starts Express and connects URLs to route files.
+const express = require('express');
+const path = require('node:path');
+
+const app = express();
+const port = process.env.PORT || 3000;
+
+// Send index.html, style.css and other files in public/ to the browser.
+app.use(express.static(path.join(__dirname, 'public')));
+
+// Send htmx from node_modules, so the site also works without internet access.
+app.use('/htmx', express.static(path.join(__dirname, 'node_modules/htmx.org/dist')));
+
+// Each feature has its own file in routes/ and returns a piece of HTML.
+app.use('/home', require('./routes/home'));
+
+app.listen(port, () => {
+  console.log(`Open http://localhost:${port}`);
+});
