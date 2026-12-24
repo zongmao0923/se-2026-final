@@ -1,5 +1,7 @@
--- Show results as a table with column names.
+-- Show results as a table.
 .mode column
+
+-- Show the column names above the results.
 .headers on
 
 -- Compare the source with the database: both rows must show the same numbers.
@@ -27,7 +29,8 @@ FROM (
     JOIN list l         ON l.list_id = r.list_id
     JOIN manufacturer m ON m.manufacturer_id = r.manufacturer_id
     JOIN computer p     ON p.computer_id = r.computer_id
-    JOIN segment s      ON s.segment_id = r.segment_id
+    JOIN site_segment e ON e.list_id = r.list_id AND e.site_id = r.site_id
+    JOIN segment s      ON s.segment_id = e.segment_id
     JOIN site i         ON i.site_id = r.site_id
     JOIN country c      ON c.country_id = i.country_id
     JOIN region g       ON g.region_id = c.region_id

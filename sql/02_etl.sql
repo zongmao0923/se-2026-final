@@ -94,17 +94,23 @@ INSERT INTO list (list_id, year, month)
 SELECT DISTINCT CAST(list AS INTEGER), CAST(year AS INTEGER), CAST(month AS INTEGER)
 FROM raw_data;
 
+-- Load the segment of each site in each list once. If a site had two segments in
+-- one list, the primary key would stop the ETL with an error.
+INSERT INTO site_segment (list_id, site_id, segment_id)
+SELECT DISTINCT CAST(r.list AS INTEGER), CAST(r.site_id AS INTEGER), s.segment_id
+FROM raw_data r
+JOIN segment s ON s.name = r.segment;
+
 -- Load all 9,000 ranking rows, replacing names with ids and text with numbers.
 INSERT INTO ranking (list_id, rank, system_id, computer_id, manufacturer_id,
-                     site_id, segment_id, year_appear, total_cores, rmax, rpeak)
+                     site_id, year_appear, total_cores, rmax, rpeak)
 SELECT CAST(r.list AS INTEGER), CAST(r.rank AS INTEGER), CAST(r.system_id AS INTEGER),
-       c.computer_id, m.manufacturer_id, CAST(r.site_id AS INTEGER), s.segment_id,
+       c.computer_id, m.manufacturer_id, CAST(r.site_id AS INTEGER),
        CAST(r.year_appear AS INTEGER), CAST(r.total_cores AS INTEGER),
        CAST(r.rmax AS REAL), CAST(r.rpeak AS REAL)
 FROM raw_data r
 JOIN computer c     ON c.name = r.computer
-JOIN manufacturer m ON m.name = r.manufacturer
-JOIN segment s      ON s.name = r.segment;
+JOIN manufacturer m ON m.name = r.manufacturer;
 
 -- Save all the changes.
 COMMIT;

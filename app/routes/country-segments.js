@@ -29,8 +29,9 @@ router.get('/results', (req, res) => {
   const rows = db.prepare(`
     SELECT g.name AS segment, COUNT(*) AS computers
     FROM ranking r
-    JOIN segment g ON g.segment_id = r.segment_id
-    JOIN site s    ON s.site_id = r.site_id
+    JOIN site_segment e ON e.list_id = r.list_id AND e.site_id = r.site_id
+    JOIN segment g      ON g.segment_id = e.segment_id
+    JOIN site s         ON s.site_id = r.site_id
     WHERE r.list_id = :list AND s.country_id = :country
     GROUP BY g.segment_id
     ORDER BY computers DESC, g.name

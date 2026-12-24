@@ -32,9 +32,10 @@ erDiagram
     continent    ||--o{ country : contains
     region       ||--o{ country : contains
     country      ||--o{ site : hosts
-    list         ||--o{ ranking : has
-    site         ||--o{ ranking : "is location of"
-    segment      ||--o{ ranking : classifies
+    list         ||--o{ site_segment : includes
+    site         ||--o{ site_segment : "appears in"
+    segment      ||--o{ site_segment : classifies
+    site_segment ||--|{ ranking : contains
     manufacturer ||--o{ ranking : builds
     computer     ||--o{ ranking : "is model of"
 
@@ -74,14 +75,18 @@ erDiagram
         INTEGER year "unique with month"
         INTEGER month "6 or 11"
     }
-    ranking {
+    site_segment {
         INTEGER list_id PK, FK
+        INTEGER site_id PK, FK
+        INTEGER segment_id FK
+    }
+    ranking {
+        INTEGER list_id PK, FK "FK with site_id"
         INTEGER rank PK "1 to 500"
         INTEGER system_id "unique within a list"
         INTEGER computer_id FK
         INTEGER manufacturer_id FK
-        INTEGER site_id FK
-        INTEGER segment_id FK
+        INTEGER site_id FK "FK with list_id"
         INTEGER year_appear
         INTEGER total_cores
         REAL rmax "GFlop/s"
@@ -90,6 +95,7 @@ erDiagram
 ```
 
 There are no many-to-many relationships. `ranking` holds one row per position in a list.
+Its columns `list_id` and `site_id` together refer to one row of `site_segment`.
 
 ### Normalization
 
@@ -106,16 +112,21 @@ data, so they are moved to `list`. All other columns of `ranking` depend on the 
 |---|---|
 | site_id -> site name, country | `site` |
 | country -> region, continent | `country` |
+| list_id, site_id -> segment | `site_segment` |
 
 `region` does not determine `continent` (the region "Europe and Northern America" covers two
 continents), so both are attributes of `country`.
 
+All computers of a site in the same list have the same segment, so the segment depends on the
+list and the site, not on the rank. It cannot be a column of `site`, because a site can change
+its segment: NVIDIA Corporation is in Industry until June 2020 and in Vendor from November 2020.
+
 `segment`, `manufacturer` and `computer` are lookup tables that store each name only once.
 
 **Why there is no `system` table.** `system_id` does not determine the other columns.
-Across the lists, the same system can change its manufacturer label (146 systems),
-Rmax (122), total cores (98), model description (72), first year (13), site (5)
-and segment (5). These values describe a system *in one list*, so they belong to `ranking`.
+Across the lists, the same system can change its manufacturer label (143 systems),
+Rmax (122), total cores (98), model description (72), first year (13)
+and site (5). These values describe a system *in one list*, so they belong to `ranking`.
 
 ### Data problems found and how they are handled
 
@@ -142,7 +153,7 @@ sqlite3 top500.db < sql/03_verify.sql
 
 1. **Extract:** `data.tsv` is copied unchanged into the staging table `raw_data`.
 2. **Transform:** the problems listed above are fixed in `raw_data`. The file itself is never changed.
-3. **Load:** the clean rows are split into the nine tables of the E-R model.
+3. **Load:** the clean rows are split into the ten tables of the E-R model.
 
 Lines that start with a dot, such as `.import`, are commands of the `sqlite3` tool, not SQL.
 `.import` is used because SQLite has no SQL statement that reads a file.
@@ -215,21 +226,31 @@ CREATE TABLE list (
     UNIQUE (year, month)
 );
 
+-- The segment of a site in one list. All computers of a site in the same list
+-- have the same segment, but a site can change its segment in a later list.
+CREATE TABLE site_segment (
+    list_id    INTEGER NOT NULL REFERENCES list (list_id),
+    site_id    INTEGER NOT NULL REFERENCES site (site_id),
+    segment_id INTEGER NOT NULL REFERENCES segment (segment_id),
+    PRIMARY KEY (list_id, site_id)
+);
+
 -- One row per position in a list. rmax and rpeak are in GFlop/s.
+-- The list and the site together point to one row of site_segment.
 CREATE TABLE ranking (
-    list_id         INTEGER NOT NULL REFERENCES list (list_id),
+    list_id         INTEGER NOT NULL,
     rank            INTEGER NOT NULL CHECK (rank BETWEEN 1 AND 500),
     system_id       INTEGER NOT NULL,
     computer_id     INTEGER NOT NULL REFERENCES computer (computer_id),
     manufacturer_id INTEGER NOT NULL REFERENCES manufacturer (manufacturer_id),
-    site_id         INTEGER NOT NULL REFERENCES site (site_id),
-    segment_id      INTEGER NOT NULL REFERENCES segment (segment_id),
+    site_id         INTEGER NOT NULL,
     year_appear     INTEGER NOT NULL,
     total_cores     INTEGER NOT NULL,
     rmax            REAL NOT NULL,
     rpeak           REAL NOT NULL,
     PRIMARY KEY (list_id, rank),
-    UNIQUE (list_id, system_id)
+    UNIQUE (list_id, system_id),
+    FOREIGN KEY (list_id, site_id) REFERENCES site_segment (list_id, site_id)
 );
 
 -- Speed up finding the rankings of a site.
@@ -338,17 +359,23 @@ INSERT INTO list (list_id, year, month)
 SELECT DISTINCT CAST(list AS INTEGER), CAST(year AS INTEGER), CAST(month AS INTEGER)
 FROM raw_data;
 
+-- Load the segment of each site in each list once. If a site had two segments in
+-- one list, the primary key would stop the ETL with an error.
+INSERT INTO site_segment (list_id, site_id, segment_id)
+SELECT DISTINCT CAST(r.list AS INTEGER), CAST(r.site_id AS INTEGER), s.segment_id
+FROM raw_data r
+JOIN segment s ON s.name = r.segment;
+
 -- Load all 9,000 ranking rows, replacing names with ids and text with numbers.
 INSERT INTO ranking (list_id, rank, system_id, computer_id, manufacturer_id,
-                     site_id, segment_id, year_appear, total_cores, rmax, rpeak)
+                     site_id, year_appear, total_cores, rmax, rpeak)
 SELECT CAST(r.list AS INTEGER), CAST(r.rank AS INTEGER), CAST(r.system_id AS INTEGER),
-       c.computer_id, m.manufacturer_id, CAST(r.site_id AS INTEGER), s.segment_id,
+       c.computer_id, m.manufacturer_id, CAST(r.site_id AS INTEGER),
        CAST(r.year_appear AS INTEGER), CAST(r.total_cores AS INTEGER),
        CAST(r.rmax AS REAL), CAST(r.rpeak AS REAL)
 FROM raw_data r
 JOIN computer c     ON c.name = r.computer
-JOIN manufacturer m ON m.name = r.manufacturer
-JOIN segment s      ON s.name = r.segment;
+JOIN manufacturer m ON m.name = r.manufacturer;
 
 -- Save all the changes.
 COMMIT;
@@ -357,8 +384,10 @@ COMMIT;
 ### 2.3 Verify the result
 
 ```sql
--- Show results as a table with column names.
+-- Show results as a table.
 .mode column
+
+-- Show the column names above the results.
 .headers on
 
 -- Compare the source with the database: both rows must show the same numbers.
@@ -386,7 +415,8 @@ FROM (
     JOIN list l         ON l.list_id = r.list_id
     JOIN manufacturer m ON m.manufacturer_id = r.manufacturer_id
     JOIN computer p     ON p.computer_id = r.computer_id
-    JOIN segment s      ON s.segment_id = r.segment_id
+    JOIN site_segment e ON e.list_id = r.list_id AND e.site_id = r.site_id
+    JOIN segment s      ON s.segment_id = e.segment_id
     JOIN site i         ON i.site_id = r.site_id
     JOIN country c      ON c.country_id = i.country_id
     JOIN region g       ON g.region_id = c.region_id
@@ -417,6 +447,7 @@ Result: the totals match, no row differs and no foreign key is broken.
 | manufacturer | 80 |
 | computer | 917 |
 | list | 18 |
+| site_segment | 4162 |
 | ranking | 9000 |
 
 ## 3. Web application

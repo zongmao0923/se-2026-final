@@ -63,21 +63,31 @@ CREATE TABLE list (
     UNIQUE (year, month)
 );
 
+-- The segment of a site in one list. All computers of a site in the same list
+-- have the same segment, but a site can change its segment in a later list.
+CREATE TABLE site_segment (
+    list_id    INTEGER NOT NULL REFERENCES list (list_id),
+    site_id    INTEGER NOT NULL REFERENCES site (site_id),
+    segment_id INTEGER NOT NULL REFERENCES segment (segment_id),
+    PRIMARY KEY (list_id, site_id)
+);
+
 -- One row per position in a list. rmax and rpeak are in GFlop/s.
+-- The list and the site together point to one row of site_segment.
 CREATE TABLE ranking (
-    list_id         INTEGER NOT NULL REFERENCES list (list_id),
+    list_id         INTEGER NOT NULL,
     rank            INTEGER NOT NULL CHECK (rank BETWEEN 1 AND 500),
     system_id       INTEGER NOT NULL,
     computer_id     INTEGER NOT NULL REFERENCES computer (computer_id),
     manufacturer_id INTEGER NOT NULL REFERENCES manufacturer (manufacturer_id),
-    site_id         INTEGER NOT NULL REFERENCES site (site_id),
-    segment_id      INTEGER NOT NULL REFERENCES segment (segment_id),
+    site_id         INTEGER NOT NULL,
     year_appear     INTEGER NOT NULL,
     total_cores     INTEGER NOT NULL,
     rmax            REAL NOT NULL,
     rpeak           REAL NOT NULL,
     PRIMARY KEY (list_id, rank),
-    UNIQUE (list_id, system_id)
+    UNIQUE (list_id, system_id),
+    FOREIGN KEY (list_id, site_id) REFERENCES site_segment (list_id, site_id)
 );
 
 -- Speed up finding the rankings of a site.
