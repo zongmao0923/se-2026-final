@@ -31,7 +31,13 @@ function countryOptions() {
     .join('');
 }
 
-// Build the table of segments that two features share. The bar shows the share of the total.
+// Build a table cell with a bar and a percentage, for example 150 of 500 is 30.0%.
+function shareCell(part, total) {
+  const share = (part / total * 100).toFixed(1);
+  return `<td class="share"><span class="bar" style="width: ${share * 0.75}%"></span>${share}%</td>`;
+}
+
+// Build the table of segments that two features share.
 function segmentTable(rows) {
   const total = rows.reduce((sum, row) => sum + row.computers, 0);
   return `
@@ -40,18 +46,15 @@ function segmentTable(rows) {
         <tr><th>Segment</th><th class="number">Computers</th><th>Share</th></tr>
       </thead>
       <tbody>
-        ${rows.map((row) => {
-          const share = (row.computers / total * 100).toFixed(1);
-          return `
+        ${rows.map((row) => `
           <tr>
             <td>${escapeHtml(row.segment)}</td>
             <td class="number">${row.computers}</td>
-            <td class="share"><span class="bar" style="width: ${share * 0.75}%"></span>${share}%</td>
-          </tr>`;
-        }).join('')}
+            ${shareCell(row.computers, total)}
+          </tr>`).join('')}
       </tbody>
     </table>
   `;
 }
 
-module.exports = { escapeHtml, listName, listOptions, countryOptions, segmentTable };
+module.exports = { escapeHtml, listName, listOptions, countryOptions, shareCell, segmentTable };

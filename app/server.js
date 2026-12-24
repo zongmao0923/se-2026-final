@@ -22,6 +22,7 @@ app.use('/sites', require('./routes/sites'));
 app.use('/country-segments', require('./routes/country-segments'));
 app.use('/search', require('./routes/search'));
 app.use('/trend', require('./routes/trend'));
+app.use('/manufacturers', require('./routes/manufacturers'));
 
 app.listen(port, () => {
   console.log(`Open http://localhost:${port}`);
