@@ -5,6 +5,24 @@ TOP500 supercomputer lists from June 2018 to November 2026.
 
 The source data is [`data/data.tsv`](data/data.tsv): 9,000 rows (18 lists x 500 ranks) and 17 columns.
 
+## Run the application
+
+You need Git and Docker with Docker Compose. The first start needs an internet connection.
+
+```bash
+git clone https://github.com/zongmao0923/se-2026-final.git
+cd se-2026-final
+docker compose up
+```
+
+Then open <http://localhost:3000>. Press `Ctrl+C` to stop.
+
+The database is created while the image is built, so no other setup is needed.
+After changing any file, use `docker compose up --build`.
+
+If port 3000 is already in use, change `"3000:3000"` in `compose.yaml` to, for example,
+`"8080:3000"` and open <http://localhost:8080>.
+
 ## 1. Database design
 
 ### E-R model
@@ -400,3 +418,47 @@ Result: the totals match, no row differs and no foreign key is broken.
 | computer | 917 |
 | list | 18 |
 | ranking | 9000 |
+
+## 3. Web application
+
+### Features
+
+| Menu | What it does | Requirement |
+|---|---|---|
+| Average Rmax | Average Rmax of each region in each list, highest first | 1 |
+| Segments | Number of supercomputers in each segment of a list, largest first | 2 |
+| Sites | Sites in a country | 3 |
+| Segments by country | Number of supercomputers in each segment of a country and a list, largest first | 4 |
+| Search by rank | Computers of a list with a rank between a minimum and a maximum | 5 |
+| Country trend | Number of supercomputers and total Rmax of a country in every list, as charts | Extra |
+| Manufacturers | Manufacturers of a list, ordered by number of computers | Extra |
+
+### Three tiers
+
+| Tier | Technology | Files |
+|---|---|---|
+| Presentation | HTML, CSS, HTMX | `app/public/` |
+| Application | Express on Node.js | `app/server.js`, `app/html.js`, `app/routes/` |
+| Data | SQLite | `app/db.js`, `sql/` |
+
+A menu button or form sends a request with HTMX. Express runs an SQL query and returns a piece
+of HTML, and HTMX puts it in the page without loading the whole page again.
+
+Values from the user are passed to SQL as parameters, which prevents SQL injection.
+The database is opened read-only.
+
+### Project structure
+
+```text
+.
+├── compose.yaml        starts the application
+├── Dockerfile          creates the database and installs the application
+├── data/data.tsv       source data
+├── sql/                table creation, ETL and verification
+└── app/                web application, copied to /app in the container
+    ├── server.js       connects URLs to routes
+    ├── db.js           opens the database
+    ├── html.js         helpers shared by the routes
+    ├── public/         page, style and header picture
+    └── routes/         one file per feature
+```
